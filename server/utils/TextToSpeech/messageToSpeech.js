@@ -12,7 +12,10 @@ function messageToSpeech(message = "") {
 
   // Thinking blocks, including one left unclosed by a cut off reply
   let text = stripThinkingFromText(message);
-  text = text.replace(/<think>[\s\S]*$/gi, " ");
+  text = text.replace(
+    /<(?:thought|thinking|think|thought_chain)(?:\s[^>]*)?>[\s\S]*$/gi,
+    " "
+  );
 
   // Code blocks are dropped, inline code keeps its text
   text = text.replace(/```[\s\S]*?```/g, " ");

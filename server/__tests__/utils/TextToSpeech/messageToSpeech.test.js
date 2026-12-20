@@ -7,8 +7,14 @@ describe("messageToSpeech", () => {
   test.each([
     ["<think>plan the reply</think>Final answer.", "Final answer."],
     ["<thinking>plan</thinking>Final answer.", "Final answer."],
+    ["<thought>plan</thought>Final answer.", "Final answer."],
+    ["<thought_chain>plan</thought_chain>Final answer.", "Final answer."],
+    ['<thinking mode="deep">plan</thinking>Final answer.', "Final answer."],
     ["Answer.<think>cut off mid thought", "Answer."],
+    ["Answer.<thinking>cut off mid thought", "Answer."],
+    ["Answer.<thought_chain>cut off mid thought", "Answer."],
     ["<think>only thoughts</think>", ""],
+    ["<thinking>only thoughts</thinking>", ""],
     ["**Bold** and _italic_ and `code`", "Bold and italic and code"],
     ["***Both*** and ___both___ and __bold__", "Both and both and bold"],
     [

@@ -26,12 +26,29 @@ export default function messageToSpeech(message = "") {
   let text = message;
 
   /*
-   * Reasoning blocks (<think>...</think>) are internal model output and never
-   * part of the final answer — drop them (and any unterminated trailing
-   * <think> block) entirely so they are not spoken.
+   * Reasoning blocks (<think>, <thinking>, <thought>, <thought_chain>) are
+   * internal model output and never part of the final answer — drop them
+   * entirely so they are not spoken. The chat UI and the server's
+   * `stripThinkingFromText` treat all four tags as reasoning, so this
+   * cleaner must too. An unterminated trailing block (a reply cut off
+   * mid-think) is dropped as well. Mirrors
+   * server/utils/TextToSpeech/messageToSpeech.js.
    */
-  text = text.replace(/<think>[\s\S]*?<\/think>/gi, " ");
-  text = text.replace(/<think>[\s\S]*$/gi, " ");
+  const THOUGHT_KEYWORDS = ["thought", "thinking", "think", "thought_chain"];
+  text = text.replace(
+    new RegExp(
+      THOUGHT_KEYWORDS.map(
+        (keyword) =>
+          `<${keyword}\\s*(?:[^>]*?)?\\s*>[\\s\\S]*?<\\/${keyword}\\s*(?:[^>]*?)?>`
+      ).join("|"),
+      "gi"
+    ),
+    " "
+  );
+  text = text.replace(
+    /<(?:thought|thinking|think|thought_chain)(?:\s[^>]*)?>[\s\S]*$/gi,
+    " "
+  );
 
   /*
    * Remove fenced code blocks entirely — reading code aloud is rarely

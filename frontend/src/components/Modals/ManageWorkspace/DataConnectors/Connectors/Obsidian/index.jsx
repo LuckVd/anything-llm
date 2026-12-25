@@ -63,11 +63,13 @@ export default function ObsidianOptions() {
       // Show results
       const successCount = data.processed;
       const failCount = data.failed;
-      const totalCount = data.total;
+      const skippedCount = data.skipped ?? 0;
 
-      if (successCount === totalCount) {
+      if (failCount === 0) {
         showToast(
-          `Successfully imported ${successCount} files from your vault!`,
+          skippedCount > 0
+            ? `Successfully imported ${successCount} files from your vault! ${skippedCount} empty notes were skipped.`
+            : `Successfully imported ${successCount} files from your vault!`,
           "success",
           { clear: true }
         );

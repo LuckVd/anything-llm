@@ -9,9 +9,10 @@
  *
  * IPC protocol (receives from parent):
  *   { type: "embed", files, workspaceSlug, workspaceId, userId }
- *   { type: "add_files", files }
+ *   { type: "add_files", files, ackId? }
  *
  * IPC protocol (sends to parent):
+ *   { type: "queue_accepted", ackId }
  *   { type: "batch_starting", workspaceSlug, filenames, totalDocs }
  *   { type: "doc_starting", workspaceSlug, filename, docIndex, totalDocs }
  *   { type: "chunk_progress", workspaceSlug, filename, chunksProcessed, totalChunks }
@@ -168,6 +169,7 @@ process.on("message", async (msg) => {
     workspaceId = msg.workspaceId;
     userId = msg.userId;
     queue.push(...msg.files);
+    if (msg.ackId) emit({ type: "queue_accepted", ackId: msg.ackId });
     processQueue().catch((err) => {
       console.error("[embedding-worker] Fatal error:", err);
       process.exit(1);
@@ -176,6 +178,7 @@ process.on("message", async (msg) => {
 
   if (msg.type === "add_files") {
     queue.push(...msg.files);
+    if (msg.ackId) emit({ type: "queue_accepted", ackId: msg.ackId });
     // If we're not currently processing (worker is idle between batches),
     // kick off processing immediately.
     if (!processing) {

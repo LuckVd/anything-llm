@@ -78,6 +78,64 @@ function removeSSEConnection(slug, res) {
   if (set.size === 0) sseConnections.delete(slug);
 }
 
+let nextAckId = 1;
+
+/**
+ * Send an add_files message and wait until the worker confirms it queued the
+ * files. A worker that already emitted all_complete and is exiting does not
+ * process further IPC messages, so a successful send (or a send callback with
+ * no error) is not proof that the files were accepted.
+ *
+ * Resolves true only after the worker's queue_accepted reply or after the
+ * channel stayed open for a slow worker that is still processing a batch.
+ * Resolves false when the worker exits/errors or the send itself fails, in
+ * which case the caller must start a new worker for these files.
+ *
+ * @param {import("child_process").ChildProcess} worker
+ * @param {string[]} files
+ * @returns {Promise<boolean>}
+ */
+function sendAddFiles(worker, files) {
+  return new Promise((resolve) => {
+    if (!worker.connected || worker.exitCode !== null) return resolve(false);
+
+    const ackId = nextAckId++;
+    let settled = false;
+    let sendError = false;
+    const finish = (accepted) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      worker.off("message", onMessage);
+      worker.off("exit", onExit);
+      worker.off("error", onError);
+      resolve(accepted);
+    };
+    const onMessage = (msg) => {
+      if (msg?.type === "queue_accepted" && msg.ackId === ackId) finish(true);
+    };
+    const onExit = () => finish(false);
+    const onError = () => finish(false);
+    const timer = setTimeout(() => finish(!sendError), 5000);
+
+    worker.on("message", onMessage);
+    worker.once("exit", onExit);
+    worker.once("error", onError);
+
+    try {
+      worker.send({ type: "add_files", files, ackId }, (err) => {
+        if (err) {
+          sendError = true;
+          finish(false);
+        }
+      });
+    } catch {
+      sendError = true;
+      finish(false);
+    }
+  });
+}
+
 /**
  * Dispatch files to an embedding worker for the native embedder.
  * If a worker is already running for this workspace, appends files to it.
@@ -91,10 +149,9 @@ function removeSSEConnection(slug, res) {
 async function embedFiles(slug, files, workspaceId, userId) {
   if (runningWorkers.has(slug)) {
     const { worker } = runningWorkers.get(slug);
-    try {
-      worker.send({ type: "add_files", files });
-      return;
-    } catch {
+    const accepted = await sendAddFiles(worker, files);
+    if (accepted) return;
+    if (runningWorkers.get(slug)?.worker === worker) {
       runningWorkers.delete(slug);
     }
   }
@@ -112,9 +169,16 @@ async function embedFiles(slug, files, workspaceId, userId) {
   let workerCompleted = false;
   worker.on("message", (msg) => {
     if (!msg || !msg.type) return;
+    if (msg.type === "queue_accepted") return;
     if (msg.type === "all_complete") {
       workerCompleted = true;
       logEmbeddingEvent(msg);
+      // The worker exits right after all_complete. Stop routing new files to
+      // it before notifying clients so a request triggered by this event
+      // starts a fresh worker instead of writing into an exiting process.
+      if (runningWorkers.get(slug)?.worker === worker) {
+        runningWorkers.delete(slug);
+      }
     }
     emitProgress(slug, msg);
   });
